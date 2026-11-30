@@ -138,7 +138,7 @@ spring:
 | `MCP_SERVER_URL` | 연결할 MCP 서버 주소. 서버를 별도 PC에서 띄운 경우 해당 PC의 LAN IP로 설정 (예: `http://192.168.0.10:9090`). | `http://localhost:9090` |
 | `OLLAMA_BASE_URL` | 채팅·Sampling 에 쓸 Ollama 주소. 도커 컨테이너나 다른 PC 에 띄운 경우 그 주소로 설정 (예: `http://192.168.0.20:11434`). | `http://localhost:11434` |
 | `OLLAMA_HOST` | Ollama CLI 가 접속할 주소. 화면의 모델 목록과 배지는 이 앱을 실행하는 PC 의 `ollama list`·`ollama --version` 명령으로 판정하므로, 원격 Ollama 를 쓸 때는 `OLLAMA_BASE_URL` 과 같은 주소로 맞춘다. 이 PC 에 Ollama CLI 가 없으면 원격 Ollama 가 정상이어도 배지가 `Ollama 연결 안 됨` 으로 나오고 입력창이 잠긴다(백엔드가 Ollama 일 때). | Ollama CLI 기본값 |
-| `BIND_ADDRESS` | 이 앱이 바인딩할 주소. **기본은 로컬 전용**이며, 이 앱의 REST 엔드포인트에는 인증이 없으므로 외부에 열기 전 접근 통제가 먼저 필요. | `127.0.0.1` |
+| `BIND_ADDRESS` | 이 앱이 바인딩할 주소. **기본은 로컬 전용**이며, 이 앱의 REST 엔드포인트에는 인증이 없으므로 외부에 열기 전 접근 통제가 먼저 필요. 로컬 전용이어도 사용자가 연 다른 웹사이트가 브라우저를 통해 이 앱에 요청을 보낼 수 있으므로, `/api/**` 는 다른 출처에서 온 브라우저 요청을 403 으로 거부한다(`Origin`·`Sec-Fetch-Site` 헤더로 판정. 헤더가 없는 curl 등 직접 호출은 통과). | `127.0.0.1` |
 | `CLIENT_UPLOAD_DIR` | 아래 「stdio MCP 서버」 예시를 등록했을 때만 사용. 파일시스템 MCP 서버가 노출할 루트 디렉터리이며 **실제로 존재해야 함.** | 없음 (기본 설정에 stdio 서버 없음) |
 
 ---
@@ -155,7 +155,7 @@ mvn spring-boot:run
 
 ### 테스트
 
-`mvn test` 결과는 32개다. Spring 컨텍스트를 띄우지 않는 단위·슬라이스 테스트이므로 DB·Ollama·MCP 서버가 없어도 돌아간다.
+`mvn test` 결과는 46개다. Spring 컨텍스트를 띄우지 않는 단위·슬라이스 테스트이므로 DB·Ollama·MCP 서버가 없어도 돌아간다.
 
 > `@Mcp*` 핸들러를 추가·수정했다면 `EgovMcpClientEventHandlerTest` 를 함께 돌린다.
 > 핸들러 등록에 실패하면 예외 대신 기동 로그에 WARN 한 줄만 남으므로, 기능 테스트로는 걸리지 않는다.
@@ -249,7 +249,7 @@ spring:
 
 각 서버의 도구 중 위험 작업으로 판별된 도구는 `restrictedAllowed = false`(기본값)인 경우 호출이 차단된다.
 
-- **판별 순서**: `readOnlyHint: true` 면 허용, `destructiveHint: true` 또는 `openWorldHint: true` 면 차단한다. 이 힌트로 정해지지 않으면 도구 이름에 write/create/delete/execute/send/deploy/ingest/drop 등이 들어 있는지로 판별한다.
+- **판별 순서**: `readOnlyHint: true` 면 허용, `destructiveHint: true` 또는 `openWorldHint: true` 면 차단한다. 이 힌트로 정해지지 않으면 도구 이름에 write/create/delete/execute/send/deploy/ingest/drop 등이 들어 있는지로 판별한다. 도구 목록은 채팅 요청마다 새로 받아 판정하며, LLM 에 노출된 도구 이름(Spring AI 가 `-` 를 `_` 로 바꾸는 등 변환한 이름)으로 원본 정의를 찾지 못하면 위험 작업으로 보고 차단한다.
 - **사이드바 체크박스**: CONNECTED 상태인 서버 아래의 "위험 작업 허용" 체크박스로 켜고 끈다. 설정은 서버마다 하나이고 도구별로 따로 정하지 않는다. 이 설정과 연결·해제 상태는 대화 세션별이 아니라 앱 전체에 공통으로 적용된다(같은 앱에 접속한 모든 탭과 대화가 공유).
 - **차단 시 응답**: `"이 도구는 위험 작업으로 분류되어 차단되었습니다. 사용자가 직접 허용 설정을 켜야 하며, 당신은 이 작업을 다시 시도하거나 다른 방법으로 우회하지 마세요."`
   도구 호출 결과로 **LLM에게** 반환된다.
@@ -352,6 +352,8 @@ src/main/java/com/example/client/
 │   └── EgovMcpClientEventHandler.java # @McpSampling, @McpProgress MCP 이벤트 처리
 ├── repository/
 │   └── ChatSessionRepository.java
+├── security/
+│   └── EgovCrossSiteRequestFilter.java # 다른 출처(웹사이트)의 브라우저 /api 요청 차단
 ├── service/
 │   ├── EgovChatService.java
 │   ├── EgovChatSessionService.java

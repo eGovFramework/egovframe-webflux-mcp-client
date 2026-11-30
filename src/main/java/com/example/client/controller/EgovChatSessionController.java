@@ -12,7 +12,6 @@ import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,7 +32,6 @@ import reactor.core.scheduler.Schedulers;
 @RestController
 @RequestMapping("/api/chat/sessions")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "*")
 public class EgovChatSessionController {
 
     private final EgovChatSessionService chatSessionService;
