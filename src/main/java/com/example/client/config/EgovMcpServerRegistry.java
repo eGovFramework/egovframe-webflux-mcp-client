@@ -21,6 +21,7 @@ import io.modelcontextprotocol.spec.McpSchema;
 import io.netty.channel.ChannelOption;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.mcp.AsyncMcpToolCallbackProvider;
+import org.springframework.ai.mcp.McpToolUtils;
 import org.springframework.ai.mcp.annotation.spring.ClientMcpAsyncHandlersRegistry;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStdioClientProperties;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStdioClientProperties.Parameters;
@@ -250,7 +251,12 @@ public class EgovMcpServerRegistry {
             ServerRuntime runtime = entry.getValue();
             if (runtime.status != Status.CONNECTED || runtime.client == null) continue;
             try {
-                runtime.client.listTools(null).block(Duration.ofSeconds(5));
+                // 응답 확인과 함께 도구 목록을 새로 받아 둔다. 위험 작업 판정은 이 목록으로 하므로,
+                // 연결 때 조회가 실패했거나 그 뒤에 도구가 바뀐 경우에도 지금 노출되는 도구로 판정된다.
+                McpSchema.ListToolsResult listed = runtime.client.listTools(null).block(Duration.ofSeconds(5));
+                if (listed != null && listed.tools() != null) {
+                    runtime.tools = listed.tools();
+                }
                 live.add(runtime.client);
             } catch (Exception e) {
                 log.warn("[MCP] '{}' 핑 실패 - FAILED 처리: {}", name, e.getMessage());
@@ -450,11 +456,36 @@ public class EgovMcpServerRegistry {
     }
 
     /**
+     * LLM 에 노출하는 콜백 이름에 해당하는 원본 MCP 도구를 찾는다.
+     *
+     * Spring AI 는 콜백 이름을 McpToolUtils.format 으로 바꿔 노출한다. 허용 문자 외의 문자를 지우고
+     * '-' 를 '_' 로 바꾸므로 delete-document 는 delete_document 가 된다. 원래 이름만 비교하면
+     * 이런 도구를 찾지 못한다.
+     */
+    static McpSchema.Tool findSourceTool(List<McpSchema.Tool> tools, String callbackName) {
+        for (McpSchema.Tool tool : tools) {
+            if (tool.name().equals(callbackName) || McpToolUtils.format(tool.name()).equals(callbackName)) {
+                return tool;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 차단 검사를 걸어야 하는 도구인지.
+     * 원본 정의를 찾지 못하면 위험 여부를 판단할 근거가 없으므로 차단 쪽으로 본다. 통과시키면
+     * [위험 작업 허용] 을 끈 상태에서도 변경·삭제 도구가 실행될 수 있다.
+     */
+    static boolean requiresGuard(McpSchema.Tool tool) {
+        return tool == null || isRestrictedOperation(tool);
+    }
+
+    /**
      * 제한 작업(데이터를 바꾸거나 외부 시스템에 영향을 주는) 도구인지 판단.
      * 1순위: ToolAnnotations로 판단. readOnlyHint=true(통과), destructiveHint=true 또는 openWorldHint=true(차단)
      * 2순위: 도구 이름 판단 (annotations 미지원 서버 fallback)
      */
-    private boolean isRestrictedOperation(McpSchema.Tool tool) {
+    static boolean isRestrictedOperation(McpSchema.Tool tool) {
         if (tool == null) return false;
         McpSchema.ToolAnnotations ann = tool.annotations();
         if (ann != null) {
@@ -489,10 +520,12 @@ public class EgovMcpServerRegistry {
      * edit_file, move_file 등 우회 수단이 많다). 그래서 메시지에 재시도·우회를 하지 말라는 지시를 함께 담는다.
      */
     private ToolCallback wrapWithSafetyGuard(ToolCallback cb, ServerRuntime runtime) {
-        McpSchema.Tool mcpTool = runtime.tools.stream()
-                .filter(t -> t.name().equals(cb.getToolDefinition().name()))
-                .findFirst().orElse(null);
-        if (!isRestrictedOperation(mcpTool)) return cb;
+        String callbackName = cb.getToolDefinition().name();
+        McpSchema.Tool mcpTool = findSourceTool(runtime.tools, callbackName);
+        if (mcpTool == null) {
+            log.warn("[MCP] 도구 '{}' 원본 정의 없음 - 위험 작업으로 보고 차단 검사 적용", callbackName);
+        }
+        if (!requiresGuard(mcpTool)) return cb;
 
         return new ToolCallback() {
             @Override
