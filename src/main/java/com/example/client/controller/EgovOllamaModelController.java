@@ -8,6 +8,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.HashMap;
 import java.util.List;
@@ -27,8 +29,13 @@ public class EgovOllamaModelController {
     @Value("${spring.ai.model.chat:ollama}")
     private String activeChatBackend;
 
+    /** Ollama 응답을 기다리는 블로킹 호출이라 이벤트 루프 밖(boundedElastic)에서 실행한다. */
     @GetMapping("/models")
-    public ResponseEntity<Map<String, Object>> getInstalledModels() {
+    public Mono<ResponseEntity<Map<String, Object>>> getInstalledModels() {
+        return Mono.fromCallable(this::findInstalledModels).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private ResponseEntity<Map<String, Object>> findInstalledModels() {
         log.info("Ollama 모델 목록 요청 수신");
 
         Map<String, Object> response = new HashMap<>();
@@ -53,7 +60,7 @@ public class EgovOllamaModelController {
                 response.put("count", 0);
                 response.put("defaultModel", defaultModel);
                 response.put("success", false);
-                response.put("message", "Ollama가 설치되지 않았거나 사용할 수 없습니다.");
+                response.put("message", "Ollama 서버가 응답하지 않습니다. Ollama 실행 여부와 spring.ai.ollama.base-url 을 확인하세요.");
 
                 log.warn("Ollama가 사용할 수 없습니다.");
             }
