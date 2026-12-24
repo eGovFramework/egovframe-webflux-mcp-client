@@ -136,8 +136,7 @@ spring:
 |------|------|--------|
 | `MCP_API_KEY` | 서버 MCP 엔드포인트 인증 키. 서버의 `app.security.api-keys`와 동일한 값으로 설정. 연결 단위 헤더이므로 검색과 적재 모두에 적용. 등록된 **모든 HTTP MCP 서버 연결**에 같은 키가 붙는다(stdio 연결은 제외). | 빈 문자열 (서버 연결 실패) |
 | `MCP_SERVER_URL` | 연결할 MCP 서버 주소. 서버를 별도 PC에서 띄운 경우 해당 PC의 LAN IP로 설정 (예: `http://192.168.0.10:9090`). | `http://localhost:9090` |
-| `OLLAMA_BASE_URL` | 채팅·Sampling 에 쓸 Ollama 주소. 도커 컨테이너나 다른 PC 에 띄운 경우 그 주소로 설정 (예: `http://192.168.0.20:11434`). | `http://localhost:11434` |
-| `OLLAMA_HOST` | Ollama CLI 가 접속할 주소. 화면의 모델 목록과 배지는 이 앱을 실행하는 PC 의 `ollama list`·`ollama --version` 명령으로 판정하므로, 원격 Ollama 를 쓸 때는 `OLLAMA_BASE_URL` 과 같은 주소로 맞춘다. 이 PC 에 Ollama CLI 가 없으면 원격 Ollama 가 정상이어도 배지가 `Ollama 연결 안 됨` 으로 나오고 입력창이 잠긴다(백엔드가 Ollama 일 때). | Ollama CLI 기본값 |
+| `OLLAMA_BASE_URL` | 채팅·Sampling 과 화면의 모델 목록·상태 배지에 쓸 Ollama 주소. 도커 컨테이너나 다른 PC 에 띄운 경우 그 주소로 설정 (예: `http://192.168.0.20:11434`). | `http://localhost:11434` |
 | `BIND_ADDRESS` | 이 앱이 바인딩할 주소. **기본은 로컬 전용**이며, 이 앱의 REST 엔드포인트에는 인증이 없으므로 외부에 열기 전 접근 통제가 먼저 필요. 로컬 전용이어도 사용자가 연 다른 웹사이트가 브라우저를 통해 이 앱에 요청을 보낼 수 있으므로, `/api/**` 는 다른 출처에서 온 브라우저 요청을 403 으로 거부한다(`Origin`·`Sec-Fetch-Site` 헤더로 판정. 헤더가 없는 curl 등 직접 호출은 통과). | `127.0.0.1` |
 | `CLIENT_UPLOAD_DIR` | 아래 「stdio MCP 서버」 예시를 등록했을 때만 사용. 파일시스템 MCP 서버가 노출할 루트 디렉터리이며 **실제로 존재해야 함.** | 없음 (기본 설정에 stdio 서버 없음) |
 
@@ -155,7 +154,7 @@ mvn spring-boot:run
 
 ### 테스트
 
-`mvn test` 결과는 46개다. Spring 컨텍스트를 띄우지 않는 단위·슬라이스 테스트이므로 DB·Ollama·MCP 서버가 없어도 돌아간다.
+`mvn test` 결과는 50개다. Spring 컨텍스트를 띄우지 않는 단위·슬라이스 테스트이므로 DB·Ollama·MCP 서버가 없어도 돌아간다.
 
 > `@Mcp*` 핸들러를 추가·수정했다면 `EgovMcpClientEventHandlerTest` 를 함께 돌린다.
 > 핸들러 등록에 실패하면 예외 대신 기동 로그에 WARN 한 줄만 남으므로, 기능 테스트로는 걸리지 않는다.
@@ -172,7 +171,7 @@ mvn spring-boot:run
 - **세션 관리**: 사이드바에서 세션 목록을 보고 고르거나 지운다. 제목은 첫 메시지 앞 30자로 자동 생성되고 답변이 끝나면 바로 반영된다. 목록에서 제목을 바로 고칠 수 있다.
 - **채팅 이력 복원**: 세션을 고르면 JDBC ChatMemory에서 이전 대화를 불러온다. 세션마다 최근 50개 메시지(질문과 답변을 각각 하나로 셈)까지만 보관하고, 넘친 오래된 메시지는 DB에서도 지운다(`app.chat.memory.max-messages`).
 - **Ollama 모델 선택**: 드롭다운으로 모델을 바꾼다. 백엔드가 Ollama가 아니면 드롭다운이 비활성화되고 모델은 서버 설정을 따른다(전환 방법은 「사전 준비 → 3. Ollama → 다른 LLM 백엔드로 바꾸려면」).
-- **LLM 백엔드 상태 표시**: 모델 드롭다운 옆 배지에 `사용 가능: N개` / `Ollama 연결 안 됨 - 채팅할 수 없습니다` / `설치된 모델 없음` 중 하나를 표시한다. 질의할 수 없는 상태면 **입력창과 전송 버튼이 잠긴다**. 배지에 마우스를 올리면 서버가 보낸 사유가 보인다. 백엔드가 Ollama 일 때 이 판정은 실제 채팅 요청이 아니라 이 앱을 실행하는 PC 의 Ollama CLI 결과로 한다(환경변수 표의 `OLLAMA_HOST` 참고).
+- **LLM 백엔드 상태 표시**: 모델 드롭다운 옆 배지에 `사용 가능: N개` / `Ollama 연결 안 됨 - 채팅할 수 없습니다` / `설치된 모델 없음` 중 하나를 표시한다. 질의할 수 없는 상태면 **입력창과 전송 버튼이 잠긴다**. 배지에 마우스를 올리면 서버가 보낸 사유가 보인다. 백엔드가 Ollama 일 때 이 판정은 채팅과 같은 주소(`OLLAMA_BASE_URL`)의 Ollama API 응답으로 한다.
 - **`문서 기반으로 답하기` 체크박스 (RAG 지시문)**: 켜면 서버의 `rag_assistant` 프롬프트(문서를 먼저 검색하라는 지시문)를 질문에 덧붙여 모델에 보낸다. 지시를 잘 따르지 않는 소형 모델이 검색을 건너뛰는 경우를 보완하는 기능이며, 도구 제공 여부와는 상관없다. `rag-server` 가 `CONNECTED` 일 때만 켤 수 있고, 인증 실패로 막힌 경우에는 툴팁이 `MCP_API_KEY` 를 안내한다(연결 버튼으로는 풀리지 않기 때문이다).
 - **마크다운 렌더링 + XSS 스크립트 제거**: `marked.js` 로 마크다운을 HTML 로 바꾸고, `DOMPurify` 로 그 HTML 에서 스크립트와 이벤트 핸들러 속성을 걸러낸 뒤 화면에 넣는다.
 
@@ -423,11 +422,11 @@ app:
 | 채팅 시 "MCP 서버 미연결" 경고 메시지 | 연결된 MCP 도구가 하나도 없음 (서버 FAILED 또는 DISCONNECTED) | 서버 기동 후 사이드바 [연결]·[재시도] 버튼 클릭. 채팅 중 응답이 없던 서버는 FAILED 로 바뀌어 있음. |
 | 사이드바에 빨간 `인증` 배지 + FAILED | `MCP_API_KEY` 미설정 또는 서버·클라이언트 값 불일치 | 양쪽 환경변수를 동일한 값으로 설정 후 재기동. [연결] 버튼으로는 풀리지 않음. 서버가 MCP 엔드포인트 전체에 키를 요구하므로 검색도 불가. |
 | stdio 서버만 FAILED, 사유가 `None of the specified directories are accessible` | 직접 등록한 파일시스템 서버의 `CLIENT_UPLOAD_DIR` 경로가 없음 | 그 디렉터리를 만들거나 `CLIENT_UPLOAD_DIR` 을 기존 경로로 지정. `rag-server` 의 연결 상태는 바뀌지 않음. |
-| 모델 배지가 `Ollama 연결 안 됨`, 입력창 잠김 | 이 PC 에서 Ollama CLI 실행 실패 (미설치·미기동, 기본 백엔드가 Ollama) | Ollama 기동. 원격 Ollama 를 쓰면 이 PC 에 CLI 를 설치하고 `OLLAMA_HOST` 를 원격 주소로 지정. 다른 백엔드로 바꾸려면 의존성 추가가 함께 필요. 「사전 준비 → 3. Ollama」 참고 |
+| 모델 배지가 `Ollama 연결 안 됨`, 입력창 잠김 | `OLLAMA_BASE_URL` 주소의 Ollama 가 응답하지 않음 (미기동·주소 오류, 기본 백엔드가 Ollama) | Ollama 기동 후 화면 새로고침. 원격 Ollama 를 쓰면 `OLLAMA_BASE_URL` 확인. 다른 백엔드로 바꾸려면 의존성 추가가 함께 필요. 「사전 준비 → 3. Ollama」 참고 |
 | chatdb 연결 오류 | PostgreSQL 미기동 또는 포트 오류 | `docker compose up -d` 실행 후 5433 포트 확인 |
 | RAG 결과 "관련 문서 없음" | 벡터 DB에 인덱싱된 문서 없음 | `/ingest`에서 파일 적재 또는 서버 재인덱싱 |
 | 적재 타임아웃 | 대용량 파일 처리 지연 | `application.yml`의 `request-timeout` 증가 (기본 180000) |
-| Ollama 모델 목록 비어 있음 | Ollama 미기동, 또는 CLI 가 다른 Ollama 를 보고 있음 | `ollama serve` 실행 후 재시도. 원격 Ollama 면 `OLLAMA_HOST` 확인 |
+| 모델 배지가 `설치된 모델 없음` | Ollama 는 응답하지만 받아 둔 모델이 없음, 또는 다른 Ollama 를 보고 있음 | `ollama pull` 로 모델을 받은 뒤 화면 새로고침. 원격 Ollama 면 `OLLAMA_BASE_URL` 확인 |
 | 세션 선택 후 이력 미표시 | chatdb 연결 문제 | DB 상태 및 `spring_ai_chat_memory` 테이블 확인 |
 | stdio 서버 연결 실패 (Windows) | `npx`는 `.cmd` 스크립트라 직접 실행 불가 | `command: "cmd"`, `args: ["/c", "npx", ...]`로 설정 변경 |
 | 위험 작업 도구가 차단됨 | `restrictedAllowed = false` (기본값) | 사이드바의 해당 서버 "위험 작업 허용" 체크박스 활성화 |
