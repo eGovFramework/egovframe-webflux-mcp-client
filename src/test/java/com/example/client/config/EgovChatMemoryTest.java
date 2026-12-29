@@ -4,11 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.content.Media;
 import org.springframework.util.MimeTypeUtils;
 
@@ -26,6 +33,28 @@ class EgovChatMemoryTest {
         memory.add("a", new AssistantMessage(" \t\n"));
         memory.add("a", new AssistantMessage(""));
         assertThat(store.get("a")).containsExactly(old, answer, question);
+    }
+
+    @Test
+    void unansweredQuestionAndRetryStayInTheirOwnSession() {
+        var store = MessageWindowChatMemory.builder().build();
+        var advisor = new EgovChatClientConfig().messageChatMemoryAdvisor(store);
+        var context = Map.<String, Object>of(ChatMemory.CONVERSATION_ID, "a");
+        var other = new AssistantMessage("다른 대화의 답변");
+        store.add("b", other);
+
+        var first = new UserMessage("첫 질문");
+        advisor.before(new ChatClientRequest(new Prompt(first), context), null);
+        var empty = new ChatResponse(List.of(new Generation(new AssistantMessage(" "))));
+        advisor.after(new ChatClientResponse(empty, context), null);
+        assertThat(store.get("a")).containsExactly(first);
+
+        var retry = new UserMessage("다시 질문");
+        var answer = new AssistantMessage("정상 답변");
+        advisor.before(new ChatClientRequest(new Prompt(retry), context), null);
+        advisor.after(new ChatClientResponse(new ChatResponse(List.of(new Generation(answer))), context), null);
+        assertThat(store.get("a")).containsExactly(first, retry, answer);
+        assertThat(store.get("b")).containsExactly(other);
     }
 
     @Test
