@@ -17,11 +17,13 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class ChatSessionEntity {
 
+    public static final int MAX_TITLE_LENGTH = 500;
+
     @Id
     @Column(name = "session_id", length = 255)
     private String sessionId;
 
-    @Column(name = "title", length = 500, nullable = false)
+    @Column(name = "title", length = MAX_TITLE_LENGTH, nullable = false)
     private String title = "새 채팅";
 
     @Column(name = "created_at", nullable = false)

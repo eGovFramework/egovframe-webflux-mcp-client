@@ -2,6 +2,7 @@ package com.example.client.controller;
 
 import com.example.client.dto.ChatMessageDto;
 import com.example.client.dto.ChatSessionDto;
+import com.example.client.entity.ChatSessionEntity;
 import com.example.client.service.EgovChatSessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -130,14 +131,22 @@ public class EgovChatSessionController {
     public Mono<ResponseEntity<Void>> updateSessionTitle(
             @PathVariable String sessionId,
             @RequestBody UpdateTitleRequest request) {
+        String title = request.getTitle();
+        if (title == null || title.isBlank()) {
+            return Mono.just(ResponseEntity.badRequest().build());
+        }
+        // PostgreSQL varchar(n)은 UTF-16 코드 단위가 아닌 문자 수를 제한한다.
+        int length = title.codePointCount(0, title.length());
+        if (length > ChatSessionEntity.MAX_TITLE_LENGTH) {
+            return Mono.just(ResponseEntity.badRequest().build());
+        }
         return Mono.fromCallable(() -> {
                     if (!chatSessionService.sessionExists(sessionId)) {
                         log.warn("존재하지 않는 세션 ID: {}", sessionId);
                         return new ResponseEntity<Void>(HttpStatus.NOT_FOUND);
                     }
-                    chatSessionService.updateSessionTitle(sessionId, request.getTitle());
-                    log.info("세션 제목 업데이트: {} ({}자)", sessionId,
-                            request.getTitle() != null ? request.getTitle().length() : 0);
+                    chatSessionService.updateSessionTitle(sessionId, title);
+                    log.info("세션 제목 업데이트: {} ({}자)", sessionId, length);
                     return new ResponseEntity<Void>(HttpStatus.OK);
                 })
                 .subscribeOn(Schedulers.boundedElastic())
