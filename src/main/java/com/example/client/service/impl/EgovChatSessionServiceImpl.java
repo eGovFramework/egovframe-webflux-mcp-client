@@ -115,17 +115,16 @@ public class EgovChatSessionServiceImpl extends EgovAbstractServiceImpl implemen
 
     @Override
     public String generateSessionTitle(String firstMessage) {
-        if (firstMessage == null || firstMessage.trim().isEmpty()) {
+        String title = firstMessage == null ? "" : firstMessage.trim();
+        if (title.isEmpty()) {
             return "새 채팅";
         }
 
-        // 첫 메시지에서 제목 생성 (최대 30자)
-        String title = firstMessage.trim();
-        if (title.length() > 30) {
-            title = title.substring(0, 27) + "...";
+        // 말줄임표를 포함해 최대 30 코드 포인트. 보조 문자의 서로게이트 쌍을 나누지 않는다.
+        if (title.length() <= 30 || title.codePointCount(0, title.length()) <= 30) {
+            return title;
         }
-
-        return title;
+        return title.substring(0, title.offsetByCodePoints(0, 27)) + "...";
     }
 
     @Override

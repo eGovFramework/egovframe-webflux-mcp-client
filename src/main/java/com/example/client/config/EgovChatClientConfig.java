@@ -74,7 +74,7 @@ public class EgovChatClientConfig {
      */
     @Bean
     public MessageChatMemoryAdvisor messageChatMemoryAdvisor(ChatMemory chatMemory) {
-        return MessageChatMemoryAdvisor.builder(chatMemory).build();
+        return MessageChatMemoryAdvisor.builder(new EgovChatMemory(chatMemory)).build();
     }
 
     /**
