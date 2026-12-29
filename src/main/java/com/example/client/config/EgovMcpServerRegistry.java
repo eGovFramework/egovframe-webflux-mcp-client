@@ -97,7 +97,7 @@ public class EgovMcpServerRegistry {
         boolean restrictedAllowed = false;
         String lastError;
         boolean authFailed;
-        /** stdio 서버가 마지막으로 stderr 에 남긴 줄. 실패 사유 표시에 쓰고 비운다. */
+        /** stdio 초기화 실패 시에만 보조 진단으로 쓴다. */
         volatile String lastStdErr;
     }
 
@@ -194,7 +194,6 @@ public class EgovMcpServerRegistry {
             log.info("[MCP] '{}' 연결 성공 - 도구 {}개: {}", name, names.size(), names);
 
         } catch (Exception e) {
-            runtime.status = Status.FAILED;
             recordFailure(runtime, e, null);
             // initialize() 실패 시 지역 변수 client가 runtime.client에 저장되기 전에 예외가 발생.
             // 이 경우 cleanupRuntime()은 runtime.client == null 이라 close()를 호출하지 못하므로
@@ -260,7 +259,6 @@ public class EgovMcpServerRegistry {
                 live.add(runtime.client);
             } catch (Exception e) {
                 log.warn("[MCP] '{}' 핑 실패 - FAILED 처리: {}", name, e.getMessage());
-                runtime.status = Status.FAILED;
                 recordFailure(runtime, e, "서버 응답 없음: ");
                 cleanupRuntime(runtime);
             }
@@ -562,6 +560,10 @@ public class EgovMcpServerRegistry {
      */
     // package-private: 사유 조합 규칙을 테스트가 직접 검증한다.
     void recordFailure(ServerRuntime runtime, Throwable error, String prefix) {
+        // 연결 후의 마지막 stderr는 과거 정상 동작 로그일 수 있으므로 핑 실패와 섞지 않는다.
+        String stdErr = runtime.status == Status.CONNECTED ? null : runtime.lastStdErr;
+        runtime.lastStdErr = null;
+        runtime.status = Status.FAILED;
         String detail = null;
         for (Throwable c = error; c != null; c = c.getCause()) {
             if (c instanceof McpError mcpError
@@ -578,9 +580,6 @@ public class EgovMcpServerRegistry {
         runtime.authFailed = false;
         String message = detail != null ? detail : String.valueOf(error);
 
-        // stdio 서버의 stderr 가 있으면 추가로 출력한다.
-        String stdErr = runtime.lastStdErr;
-        runtime.lastStdErr = null;
         if (stdErr != null && !stdErr.isBlank()) {
             message = stdErr.strip() + " (" + message + ")";
         }

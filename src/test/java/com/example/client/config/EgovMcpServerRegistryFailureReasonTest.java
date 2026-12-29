@@ -107,6 +107,18 @@ class EgovMcpServerRegistryFailureReasonTest {
     }
 
     @Test
+    @DisplayName("연결 후 핑 실패에는 이전 정상 진단 출력을 붙이지 않는다")
+    void pingFailureDoesNotReportStartupLog() {
+        var runtime = new EgovMcpServerRegistry.ServerRuntime();
+        runtime.status = EgovMcpServerRegistry.Status.CONNECTED;
+        runtime.lastStdErr = "임베딩 모델 로드 완료";
+        registryFor(1).recordFailure(runtime, new IllegalStateException("Timeout"), "서버 응답 없음: ");
+
+        assertThat(runtime.status).isEqualTo(EgovMcpServerRegistry.Status.FAILED);
+        assertThat(runtime.lastError).isEqualTo("서버 응답 없음: Timeout");
+    }
+
+    @Test
     @DisplayName("stderr 는 한 번 쓰면 비워져 다음 실패에 재사용되지 않는다")
     void stdErrIsConsumedOnce() {
         EgovMcpServerRegistry registry = registryFor(1);
