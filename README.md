@@ -248,7 +248,7 @@ spring:
 
 각 서버의 도구 중 위험 작업으로 판별된 도구는 `restrictedAllowed = false`(기본값)인 경우 호출이 차단된다.
 
-- **판별 순서**: `readOnlyHint: true` 면 허용, `destructiveHint: true` 또는 `openWorldHint: true` 면 차단한다. 이 힌트로 정해지지 않으면 도구 이름에 write/create/delete/execute/send/deploy/ingest/drop 등이 들어 있는지로 판별한다. 도구 목록은 채팅 요청마다 새로 받아 판정하며, LLM 에 노출된 도구 이름(Spring AI 가 `-` 를 `_` 로 바꾸는 등 변환한 이름)으로 원본 정의를 찾지 못하면 위험 작업으로 보고 차단한다.
+- **판별 순서**: `readOnlyHint: true` 면 허용하고 `false` 면 위험 작업으로 분류한다. 출력 파일을 선택적으로 만드는 도구도 인자와 관계없이 같은 검사를 받는다. `readOnlyHint`가 없으면 `destructiveHint: true` 또는 `openWorldHint: true`인지 보고, 해당하지 않으면 이름의 write/create/delete/execute/send/deploy/ingest/drop 등으로 판별한다. 요청마다 새로 받은 도구 목록에서 LLM에 노출된 이름에 해당하는 원본을 찾지 못해도 위험 작업으로 분류한다. 서버의 힌트와 이름은 권한 격리를 보장하지 않으므로 신뢰할 수 있는 서버만 연결한다.
 - **사이드바 체크박스**: CONNECTED 상태인 서버 아래의 "위험 작업 허용" 체크박스로 켜고 끈다. 설정은 서버마다 하나이고 도구별로 따로 정하지 않는다. 이 설정과 연결·해제 상태는 대화 세션별이 아니라 앱 전체에 공통으로 적용된다(같은 앱에 접속한 모든 탭과 대화가 공유).
 - **차단 시 응답**: `"이 도구는 위험 작업으로 분류되어 차단되었습니다. 사용자가 직접 허용 설정을 켜야 하며, 당신은 이 작업을 다시 시도하거나 다른 방법으로 우회하지 마세요."`
   도구 호출 결과로 **LLM에게** 반환된다.

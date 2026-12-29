@@ -94,7 +94,7 @@ public class EgovMcpServerRegistry {
         volatile Status status = Status.DISCONNECTED;
         McpAsyncClient client;
         List<McpSchema.Tool> tools = Collections.emptyList();
-        boolean restrictedAllowed = false;
+        volatile boolean restrictedAllowed = false;
         String lastError;
         boolean authFailed;
         /** stdio 서버가 마지막으로 stderr 에 남긴 줄. 실패 사유 표시에 쓰고 비운다. */
@@ -482,14 +482,14 @@ public class EgovMcpServerRegistry {
 
     /**
      * 제한 작업(데이터를 바꾸거나 외부 시스템에 영향을 주는) 도구인지 판단.
-     * 1순위: ToolAnnotations로 판단. readOnlyHint=true(통과), destructiveHint=true 또는 openWorldHint=true(차단)
+     * 1순위: readOnlyHint가 명시되면 그 값을 우선하고, 없으면 변경·외부 연동 힌트를 본다.
      * 2순위: 도구 이름 판단 (annotations 미지원 서버 fallback)
      */
     static boolean isRestrictedOperation(McpSchema.Tool tool) {
         if (tool == null) return false;
         McpSchema.ToolAnnotations ann = tool.annotations();
         if (ann != null) {
-            if (Boolean.TRUE.equals(ann.readOnlyHint())) return false;
+            if (ann.readOnlyHint() != null) return !ann.readOnlyHint();
             if (Boolean.TRUE.equals(ann.destructiveHint())) return true;
             if (Boolean.TRUE.equals(ann.openWorldHint())) return true;
         }
@@ -519,7 +519,7 @@ public class EgovMcpServerRegistry {
      * 다른 도구 조합으로 우회를 시도할 수 있다(예를 들어 파일시스템 서버에는 create_directory,
      * edit_file, move_file 등 우회 수단이 많다). 그래서 메시지에 재시도·우회를 하지 말라는 지시를 함께 담는다.
      */
-    private ToolCallback wrapWithSafetyGuard(ToolCallback cb, ServerRuntime runtime) {
+    static ToolCallback wrapWithSafetyGuard(ToolCallback cb, ServerRuntime runtime) {
         String callbackName = cb.getToolDefinition().name();
         McpSchema.Tool mcpTool = findSourceTool(runtime.tools, callbackName);
         if (mcpTool == null) {
