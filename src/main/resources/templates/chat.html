@@ -964,10 +964,10 @@
 
         const writeToggleHtml = s.status === 'CONNECTED'
             ? `<label class="restrict-toggle ${s.restrictedAllowed ? 'allowed' : ''}"
-                      title="위험·제한 작업 도구 허용 (데이터 변경·외부 연동 도구 포함)">
+                      title="이 서버의 위험 작업 허용 설정은 모든 사용자·탭·대화에 함께 적용됩니다.">
                    <input type="checkbox" ${s.restrictedAllowed ? 'checked' : ''}
                           onchange="setRestrictedAllowed('${s.name}', this.checked)">
-                   위험 작업 허용
+                   위험 작업 허용 (앱 전체)
                </label>`
             : '';
 
