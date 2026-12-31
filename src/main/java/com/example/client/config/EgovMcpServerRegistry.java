@@ -94,6 +94,7 @@ public class EgovMcpServerRegistry {
     static class ServerRuntime {
         volatile Status status = Status.DISCONNECTED;
         McpAsyncClient client;
+        volatile boolean stdioClosing;
         List<McpSchema.Tool> tools = Collections.emptyList();
         boolean restrictedAllowed = false;
         String lastError;
@@ -168,6 +169,7 @@ public class EgovMcpServerRegistry {
         if (config == null) throw new IllegalArgumentException("알 수 없는 서버: " + name);
 
         ServerRuntime runtime = runtimes.get(name);
+        if (runtime.stdioClosing) return toDto(name, config, runtime);
         if (runtime.status == Status.CONNECTED) {
             log.info("[MCP] '{}' 이미 연결됨", name);
             return toDto(name, config, runtime);
@@ -216,10 +218,15 @@ public class EgovMcpServerRegistry {
         if (config == null) throw new IllegalArgumentException("알 수 없는 서버: " + name);
 
         ServerRuntime runtime = runtimes.get(name);
+        if (runtime.stdioClosing) throw new IllegalStateException(runtime.lastError);
         if (config.stdioParams != null && runtime.client != null) {
-            // 해제 직후 다시 연결해도 이전 프로세스가 파일 잠금 등을 점유하지 않도록 기다립니다.
+            // 요청이 시간 초과로 구독을 취소해도 실제 종료 확인은 계속합니다.
             try {
-                runtime.client.closeGracefully().block(Duration.ofSeconds(5));
+                runtime.stdioClosing = true;
+                runtime.client.closeGracefully()
+                        .doOnTerminate(() -> runtime.stdioClosing = false)
+                        .cache()
+                        .block(Duration.ofSeconds(5));
             } catch (RuntimeException e) {
                 runtime.status = Status.FAILED;
                 runtime.tools = Collections.emptyList();
