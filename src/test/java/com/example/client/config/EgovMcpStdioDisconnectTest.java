@@ -36,8 +36,8 @@ class EgovMcpStdioDisconnectTest {
         var props = new McpStdioClientProperties();
         props.getConnections().put("local", new McpStdioClientProperties.Parameters(
                 ProcessHandle.current().info().command().orElseThrow(),
-                List.of("-cp", System.getProperty("java.class.path"), Server.class.getName(), file.toString()),
-                Map.of()));
+                List.of("-cp", System.getProperty("java.class.path"), Server.class.getName()),
+                Map.of("EGOV_STDIO_TEST_LOCK", file.toString())));
         var registry = new EgovMcpServerRegistry(null, props, null, new ObjectMapper(), null, 15_000, "test", "");
         try (var channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
             var connection = registry.connect("local");
@@ -60,13 +60,15 @@ class EgovMcpStdioDisconnectTest {
     void keepsUtf8DiagnosticsSeparateFromConcurrentResponses(@TempDir Path dir) throws Exception {
         Path file = Files.createFile(dir.resolve("프로젝트 잠금"));
         String label = "한글 서버";
+        // Windows java.exe의 명령행 코드 페이지와 무관하게 한글 경로를 전달합니다.
         var params = ServerParameters.builder(ProcessHandle.current().info().command().orElseThrow())
-                .args("-cp", System.getProperty("java.class.path"), Server.class.getName(), file.toString())
-                .env(Map.of("EGOV_STDIO_TEST_LABEL", label)).build();
+                .args("-cp", System.getProperty("java.class.path"), Server.class.getName())
+                .env(Map.of("EGOV_STDIO_TEST_LOCK", file.toString(), "EGOV_STDIO_TEST_LABEL", label)).build();
         var diagnostic = new CompletableFuture<String>();
         var transport = new EgovWindowsStdioClientTransport(params, new JacksonMcpJsonMapper(new ObjectMapper()),
                 line -> {
                     if (line.startsWith("ready:")) diagnostic.complete(line);
+                    else System.err.println(line);
                 });
         var client = McpClient.async(transport).build();
         try {
@@ -85,10 +87,11 @@ class EgovMcpStdioDisconnectTest {
 
     public static class Server {
         public static void main(String[] args) throws Exception {
-            try (var channel = FileChannel.open(Path.of(args[0]), StandardOpenOption.WRITE);
+            Path file = Path.of(System.getenv("EGOV_STDIO_TEST_LOCK"));
+            try (var channel = FileChannel.open(file, StandardOpenOption.WRITE);
                     var lock = channel.tryLock()) {
                 if (lock == null) throw new IllegalStateException("작업 파일을 이미 사용 중입니다.");
-                Files.writeString(Path.of(args[0]).resolveSibling("server.pid"), Long.toString(ProcessHandle.current().pid()));
+                Files.writeString(file.resolveSibling("server.pid"), Long.toString(ProcessHandle.current().pid()));
                 var transport = new StdioServerTransportProvider(new JacksonMcpJsonMapper(new ObjectMapper()));
                 String label = System.getenv("EGOV_STDIO_TEST_LABEL");
                 if (label != null) {
