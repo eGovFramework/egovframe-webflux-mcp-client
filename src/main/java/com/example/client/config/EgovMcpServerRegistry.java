@@ -30,8 +30,11 @@ import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStre
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import reactor.netty.http.client.HttpClient;
 
 /**
@@ -39,7 +42,7 @@ import reactor.netty.http.client.HttpClient;
  *
  * 서버별 상태(DISCONNECTED / CONNECTED / FAILED)를 따로 추적하고,
  * connect/disconnect/restrictedAllowed 를 REST API(/api/mcp/servers/**)로 UI 에 노출한다.
- * 빈 생성과 기동 시 1회 연결 시도는 EgovMcpOptionalConfig 가 한다.
+ * EgovMcpOptionalConfig가 빈을 만들고, 초기 연결과 종료는 SmartLifecycle에서 처리합니다.
  * 자동 구성을 둘만 제외하고 이 클래스로 대신하는 이유는 해당 클래스 주석 참고.
  *
  * 전송 계층·프로퍼티 바인딩·어노테이션 스캔은 자동 구성을 그대로 쓴다.
@@ -65,7 +68,7 @@ import reactor.netty.http.client.HttpClient;
  * 이벤트 루프에서 부르면 안 된다. boundedElastic 등으로 빼서 호출할 것.
  */
 @Slf4j
-public class EgovMcpServerRegistry {
+public class EgovMcpServerRegistry implements SmartLifecycle {
 
     public enum Status { DISCONNECTED, CONNECTED, FAILED }
 
@@ -105,6 +108,7 @@ public class EgovMcpServerRegistry {
 
     private final Map<String, ServerConfig> configs = new LinkedHashMap<>();
     private final Map<String, ServerRuntime> runtimes = new LinkedHashMap<>();
+    private volatile boolean running;
 
     private final ObjectProvider<WebClient.Builder> webClientBuilderProvider;
     private final ObjectMapper objectMapper;
@@ -147,11 +151,31 @@ public class EgovMcpServerRegistry {
 
     // 퍼블릭 API
 
-    /** 기동 시 모든 서버 연결 시도. 실패해도 예외를 전파하지 않는다. */
-    public void tryConnectAll() {
+    @Override
+    public int getPhase() {
+        // 웹 요청 처리가 끝난 뒤 ReactorResourceFactory(phase 0)가 닫히기 전에 정리합니다.
+        return 1;
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    @Override
+    public void start() {
+        running = true;
+        // 응답이 느린 서버 때문에 앱 기동이 지연되지 않도록 초기 연결은 별도로 실행합니다.
+        Schedulers.boundedElastic().schedule(this::tryConnectAll);
+    }
+
+    private void tryConnectAll() {
         configs.keySet().forEach(name -> {
             try {
-                connect(name);
+                synchronized (this) {
+                    if (!running) return;
+                    connect(name);
+                }
             } catch (Exception e) {
                 log.warn("[MCP] '{}' 초기 연결 실패: {}", name, e.getMessage());
             }
@@ -216,13 +240,17 @@ public class EgovMcpServerRegistry {
 
         ServerRuntime runtime = runtimes.get(name);
         cleanupRuntime(runtime);
+        resetConnection(runtime);
+        log.info("[MCP] '{}' 연결 해제", name);
+    }
+
+    private static void resetConnection(ServerRuntime runtime) {
         runtime.status = Status.DISCONNECTED;
         runtime.lastError = null;
         runtime.authFailed = false;
         runtime.lastStdErr = null;
         runtime.tools = Collections.emptyList();
         runtime.restrictedAllowed = false;
-        log.info("[MCP] '{}' 연결 해제", name);
     }
 
     /** 전체 서버 상태 목록. */
@@ -334,16 +362,22 @@ public class EgovMcpServerRegistry {
         return !configs.isEmpty();
     }
 
-    /**
-     * 모든 서버 연결과 stdio 자식 프로세스 정리.
-     *
-     * 컨텍스트가 닫힐 때 Spring 이 부른다. EgovMcpOptionalConfig 의
-     * @Bean(destroyMethod = "shutdown"). 
-     * 중복 호출에 안전하다(cleanupRuntime 이 client 를 null 로 비운다).
-     */
-    public synchronized void shutdown() {
-        runtimes.forEach((name, runtime) -> cleanupRuntime(runtime));
-        log.info("[MCP] 모든 서버 연결 종료 완료");
+    @Override
+    public void stop() {
+        List<Mono<Void>> pending = new ArrayList<>();
+        synchronized (this) {
+            running = false;
+            for (ServerRuntime runtime : runtimes.values()) {
+                if (runtime.client != null) {
+                    pending.add(runtime.client.closeGracefully());
+                    runtime.client = null;
+                    resetConnection(runtime);
+                }
+            }
+        }
+        // close()는 종료 요청만 예약합니다. 모든 서버를 함께 정리하고 전체 대기 시간을 제한합니다.
+        Mono.whenDelayError(pending).block(Duration.ofSeconds(5));
+        log.info("[MCP] 서버 연결 정리 절차를 마쳤습니다.");
     }
 
     // private helpers
