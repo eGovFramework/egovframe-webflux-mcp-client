@@ -215,6 +215,20 @@ public class EgovMcpServerRegistry {
         if (config == null) throw new IllegalArgumentException("알 수 없는 서버: " + name);
 
         ServerRuntime runtime = runtimes.get(name);
+        if (config.stdioParams != null && runtime.client != null) {
+            // 해제 직후 다시 연결해도 이전 프로세스가 파일 잠금 등을 점유하지 않도록 기다립니다.
+            try {
+                runtime.client.closeGracefully().block(Duration.ofSeconds(5));
+            } catch (RuntimeException e) {
+                runtime.status = Status.FAILED;
+                runtime.tools = Collections.emptyList();
+                runtime.restrictedAllowed = false;
+                runtime.lastError = "stdio 서버 종료를 확인하지 못했습니다.";
+                throw e;
+            } finally {
+                runtime.client = null;
+            }
+        }
         cleanupRuntime(runtime);
         runtime.status = Status.DISCONNECTED;
         runtime.lastError = null;
