@@ -220,8 +220,6 @@ public class EgovMcpServerRegistry {
         runtime.lastError = null;
         runtime.authFailed = false;
         runtime.lastStdErr = null;
-        runtime.tools = Collections.emptyList();
-        runtime.restrictedAllowed = false;
         log.info("[MCP] '{}' 연결 해제", name);
     }
 
@@ -545,6 +543,8 @@ public class EgovMcpServerRegistry {
     }
 
     private void cleanupRuntime(ServerRuntime runtime) {
+        runtime.tools = Collections.emptyList();
+        runtime.restrictedAllowed = false;
         if (runtime.client != null) {
             try { runtime.client.close(); } catch (Exception ignored) {}
             runtime.client = null;
