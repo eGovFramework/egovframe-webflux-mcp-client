@@ -1,11 +1,14 @@
 package com.example.client.config;
 
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -14,10 +17,13 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStdioClientProperties;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.client.McpClient;
+import io.modelcontextprotocol.client.transport.ServerParameters;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
+import reactor.core.publisher.Flux;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -50,6 +56,33 @@ class EgovMcpStdioDisconnectTest {
         }
     }
 
+    @Test
+    void keepsUtf8DiagnosticsSeparateFromConcurrentResponses(@TempDir Path dir) throws Exception {
+        Path file = Files.createFile(dir.resolve("프로젝트 잠금"));
+        String label = "한글 서버";
+        var params = ServerParameters.builder(ProcessHandle.current().info().command().orElseThrow())
+                .args("-cp", System.getProperty("java.class.path"), Server.class.getName(), file.toString())
+                .env(Map.of("EGOV_STDIO_TEST_LABEL", label)).build();
+        var diagnostic = new CompletableFuture<String>();
+        var transport = new EgovWindowsStdioClientTransport(params, new JacksonMcpJsonMapper(new ObjectMapper()),
+                line -> {
+                    if (line.startsWith("ready:")) diagnostic.complete(line);
+                });
+        var client = McpClient.async(transport).build();
+        try {
+            var result = client.initialize().block(Duration.ofSeconds(15));
+            assertThat(result.serverInfo().name()).isEqualTo(label.repeat(1024));
+            assertThat(diagnostic.get(5, TimeUnit.SECONDS)).isEqualTo("ready:" + label);
+            var replies = Flux.range(0, 8).flatMap(i -> client.listTools(), 4)
+                    .collectList().block(Duration.ofSeconds(10));
+            assertThat(replies).hasSize(8).allSatisfy(reply -> assertThat(reply.tools()).isEmpty());
+        } finally {
+            client.closeGracefully().block(Duration.ofSeconds(5));
+        }
+        var pid = Long.parseLong(Files.readString(dir.resolve("server.pid")));
+        assertThat(ProcessHandle.of(pid).filter(ProcessHandle::isAlive)).isEmpty();
+    }
+
     public static class Server {
         public static void main(String[] args) throws Exception {
             try (var channel = FileChannel.open(Path.of(args[0]), StandardOpenOption.WRITE);
@@ -57,7 +90,12 @@ class EgovMcpStdioDisconnectTest {
                 if (lock == null) throw new IllegalStateException("작업 파일을 이미 사용 중입니다.");
                 Files.writeString(Path.of(args[0]).resolveSibling("server.pid"), Long.toString(ProcessHandle.current().pid()));
                 var transport = new StdioServerTransportProvider(new JacksonMcpJsonMapper(new ObjectMapper()));
-                var server = McpServer.sync(transport).serverInfo("local", "1")
+                String label = System.getenv("EGOV_STDIO_TEST_LABEL");
+                if (label != null) {
+                    System.err.write(("ready:" + label + "\r\n").getBytes(StandardCharsets.UTF_8));
+                    System.err.flush();
+                }
+                var server = McpServer.sync(transport).serverInfo(label == null ? "local" : label.repeat(1024), "1")
                         .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build()).build();
                 try {
                     new CountDownLatch(1).await(30, TimeUnit.SECONDS);
