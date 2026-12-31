@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.function.Consumer;
 
 import com.example.client.dto.ServerStatusDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -93,6 +94,7 @@ public class EgovMcpServerRegistry {
     static class ServerRuntime {
         volatile Status status = Status.DISCONNECTED;
         McpAsyncClient client;
+        volatile boolean stdioClosing;
         List<McpSchema.Tool> tools = Collections.emptyList();
         boolean restrictedAllowed = false;
         String lastError;
@@ -167,6 +169,7 @@ public class EgovMcpServerRegistry {
         if (config == null) throw new IllegalArgumentException("알 수 없는 서버: " + name);
 
         ServerRuntime runtime = runtimes.get(name);
+        if (runtime.stdioClosing) return toDto(name, config, runtime);
         if (runtime.status == Status.CONNECTED) {
             log.info("[MCP] '{}' 이미 연결됨", name);
             return toDto(name, config, runtime);
@@ -215,6 +218,25 @@ public class EgovMcpServerRegistry {
         if (config == null) throw new IllegalArgumentException("알 수 없는 서버: " + name);
 
         ServerRuntime runtime = runtimes.get(name);
+        if (runtime.stdioClosing) throw new IllegalStateException(runtime.lastError);
+        if (config.stdioParams != null && runtime.client != null) {
+            // 요청이 시간 초과로 구독을 취소해도 실제 종료 확인은 계속합니다.
+            try {
+                runtime.stdioClosing = true;
+                runtime.client.closeGracefully()
+                        .doOnTerminate(() -> runtime.stdioClosing = false)
+                        .cache()
+                        .block(Duration.ofSeconds(5));
+            } catch (RuntimeException e) {
+                runtime.status = Status.FAILED;
+                runtime.tools = Collections.emptyList();
+                runtime.restrictedAllowed = false;
+                runtime.lastError = "stdio 서버 종료를 확인하지 못했습니다.";
+                throw e;
+            } finally {
+                runtime.client = null;
+            }
+        }
         cleanupRuntime(runtime);
         runtime.status = Status.DISCONNECTED;
         runtime.lastError = null;
@@ -403,24 +425,23 @@ public class EgovMcpServerRegistry {
     /**
      * stdio 서버 클라이언트 생성.
      *
-     * StdioClientTransport가 프로세스 생명주기를 내부에서 관리하므로
-     * ServerRuntime.process는 사용하지 않는다.
-     * 프로세스 종료는 McpAsyncClient.close() → transport.closeGracefully()로 처리된다.
-     *
-     * Windows에서 npx 같은 .cmd 파일 실행 시 command를 "cmd", args 첫 번째를 "/c"로 지정할 것.
+     * Windows에서 npx 같은 .cmd 파일은 cmd /c로 실행합니다.
      */
     private McpAsyncClient createStdioClient(String name, ServerConfig config,
                                               ServerRuntime runtime) {
         // 변환은 Spring AI 가 해 준다. command/args/env 를 직접 만들던 코드를 대체한 것.
         ServerParameters params = config.stdioParams.toServerParameters();
 
-        var transport = new StdioClientTransport(params, new JacksonMcpJsonMapper(objectMapper));
-        // 서버가 응답하지 않는 경우 stderr 로 확인할 수 있다.
-        transport.setStdErrorHandler(line -> {
+        var mapper = new JacksonMcpJsonMapper(objectMapper);
+        Consumer<String> stderr = line -> {
             log.warn("[MCP-stdio][{}] stderr: {}", name, line);
             runtime.lastStdErr = line;
-        });
-
+        };
+        if (java.io.File.separatorChar == '\\') {
+            return wireAndBuild(name, McpClient.async(new EgovWindowsStdioClientTransport(params, mapper, stderr)));
+        }
+        var transport = new StdioClientTransport(params, mapper);
+        transport.setStdErrorHandler(stderr);
         return wireAndBuild(name, McpClient.async(transport));
     }
 
